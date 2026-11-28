@@ -7,8 +7,10 @@ import gymnasium as gym
 
 from . import agents
 
+TASK_ID = "Isaac-FindTheFruit-Direct-v0"
+
 gym.register(
-    id="Isaac-FindTheFruit-Direct-v0",
+    id=TASK_ID,
     entry_point=f"{__name__}.find_the_fruit_env:FindTheFruitEnv",
     disable_env_checker=True,
     kwargs={

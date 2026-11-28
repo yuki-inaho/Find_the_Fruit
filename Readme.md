@@ -106,16 +106,34 @@ mybuddy/
 
 ### Prerequisites
 
-- [NVIDIA Isaac Sim 4.5+](https://docs.isaacsim.omniverse.nvidia.com/latest/index.html)
-- [Isaac Lab](https://github.com/isaac-sim/IsaacLab) (installed and configured)
-- [SKRL](https://github.com/Toni-SM/skrl) RL library
+- Linux x86-64 with glibc 2.35 or newer, an NVIDIA RTX GPU, a CUDA 12.8-capable NVIDIA driver, and the NVIDIA Vulkan ICD.
+- Git, [uv](https://docs.astral.sh/uv/), [Just](https://just.systems/), Bash, and GNU Coreutils.
+- Network access to PyPI, NVIDIA, and PyTorch package indexes and the Isaac Sim asset server for the ground plane. The simulator wheels and package cache require tens of gigabytes of free space.
+
+`uv.lock` pins Isaac Sim 5.1.0, Isaac Lab 2.3.2, PyTorch 2.7.0 with CUDA 12.8, and skrl 1.4.3 on Python 3.11. Isaac Sim 5.1 retains the PhysX deformable-body and attachment APIs used by the plant. See the [Isaac Lab installation guide](https://docs.nvidia.com/isaaclab/2.3/isaac-lab/local-installation) and the [Isaac Sim 6.0 migration guide](https://docs.isaacsim.omniverse.nvidia.com/latest/migration_guides/isaac_sim_6_0/core_api_to_core_experimental.html).
+
+### Setup and smoke test
+
+Run these commands from the repository root. The headless launcher accepts the NVIDIA Omniverse EULA through `OMNI_KIT_ACCEPT_EULA`.
+
+```bash
+just install
+just doctor
+just smoke
+```
+
+`just install` creates `.venv` from the lockfile. `just doctor` checks the installed versions, task registration, local asset files, and a CUDA computation. `just smoke` runs 32 vectorized steps with two instances of the fruit task, checks both RGB-D observations and a PPO parameter update, and saves `train.log`, `smoke.json`, and `policy.pt` in a new `.run-results/smoke.*` directory. The first launch can take several minutes while RTX shaders compile.
+
+`background.usd` references `assets/textures/bushes.jpg`, which is absent from the repository. The smoke test runs with the included backdrop geometry and HDR lighting.
 
 ### Training
 
 ```bash
-# From the IsaacLab root directory
-./isaaclab.sh -p -m skrl_cfg --task Isaac-FindTheFruit-Direct-v0 --headless
+just train
+just train --num-envs 4 --iterations 2 --seed 42
 ```
+
+`just train` runs the registered task headlessly with cameras enabled. It uses the scene settings and PPO hyperparameters below by default and saves the run configuration, TensorBoard logs, and final checkpoint under `.run-results/train.*`. Run `just train --help` for options.
 
 ### Key Training Hyperparameters (PPO)
 

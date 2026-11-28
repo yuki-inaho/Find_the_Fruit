@@ -1,0 +1,46 @@
+[project]
+name = "find-the-fruit"
+version = "0.1.0"
+requires-python = ">=3.11,<3.12"
+dependencies = [
+    "isaaclab[isaacsim]==2.3.2",
+    "skrl==1.4.3",
+    "torch==2.7.0",
+    "torchvision==0.22.0",
+    "torchaudio==2.7.0",
+]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["find_the_fruit", "find_the_fruit.agents"]
+
+[tool.setuptools.package-dir]
+find_the_fruit = "."
+
+[tool.setuptools.package-data]
+find_the_fruit = ["assets/*.usd", "assets/textures/*"]
+"find_the_fruit.agents" = ["*.yaml"]
+
+[tool.uv]
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'"]
+required-environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'"]
+index-strategy = "unsafe-best-match"
+# Isaac Lab pins flatdict 4.0.1, whose setup.py imports pkg_resources.
+build-constraint-dependencies = ["setuptools<82"]
+
+[[tool.uv.index]]
+name = "nvidia"
+url = "https://pypi.nvidia.com"
+
+[[tool.uv.index]]
+name = "pytorch-cu128"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu128" }
+torchvision = { index = "pytorch-cu128" }
+torchaudio = { index = "pytorch-cu128" }

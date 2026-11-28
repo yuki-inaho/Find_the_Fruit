@@ -100,14 +100,12 @@ def add_plant(stage, env_prim_paths: list[str], deformable_material_path: str, n
     for plant_number in range(1, n_plants + 1):
         stalk_cfg = DeformableObjectCfg(
             prim_path=f"/World/envs/env_.*/Plant{plant_number}/stalk",
-            debug_vis=True,
         )
         deformable_objects.append(DeformableObject(stalk_cfg))
 
         for i in range(1, 6):
             sub_cfg = DeformableObjectCfg(
                 prim_path=f"/World/envs/env_.*/Plant{plant_number}/stalk{i}",
-                debug_vis=True,
             )
             deformable_objects.append(DeformableObject(sub_cfg))
 

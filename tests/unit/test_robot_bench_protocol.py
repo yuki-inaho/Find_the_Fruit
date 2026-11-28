@@ -48,3 +48,32 @@ def test_visibility_discounts_empty_clipped_and_invalid_depth() -> None:
     assert estimated_visibility(depth, np.zeros_like(depth), nominal_area=4) is None
     assert estimated_visibility(depth, np.array([[1, 0], [0, 0]]), nominal_area=4) is None
     assert estimated_visibility(depth, np.ones_like(depth), nominal_area=4) == 0.5
+
+
+@pytest.mark.parametrize("outcome, reached", [(None, False), ("contact", False), ("timeout", False),
+                                             ("native_termination", False), ("visible", True)])
+def test_goal_signal_matches_the_scored_outcome(outcome: str | None, reached: bool) -> None:
+    robot = FakeRobot()
+    session = Session(robot)
+    assert session.handle({"op": "observe"})["goal_reached"] is False
+    robot.outcome = outcome
+    assert session.handle({"op": "observe"})["goal_reached"] is reached
+    finished = session.handle({"op": "finish"})
+    assert finished == {"tick": 0, "outcome": outcome or "operator_stop", "goal_reached": reached}
+
+
+def test_goal_signal_is_returned_in_motion_receipt() -> None:
+    class GoalRobot(FakeRobot):
+        def execute(self, motion: Motion) -> None:
+            super().execute(motion)
+            self.outcome = "visible"
+
+    session = Session(GoalRobot())
+    session.handle({"op": "observe"})
+    motion = {
+        "op": "step", "request_id": "a", "expected_tick": 0, "mode": "normalized_delta",
+        "values": [0, 0, 0, 0, 0, 0], "ticks": 1,
+    }
+    receipt = session.handle(motion)
+    assert receipt["goal_reached"] is True
+    assert session.handle(motion) == receipt

@@ -8,6 +8,10 @@ MAX_TICKS = 15
 DOF = 6
 
 
+def goal_reached(outcome: str | None) -> bool:
+    return outcome == "visible"
+
+
 @dataclass(frozen=True)
 class Motion:
     mode: str
@@ -54,13 +58,14 @@ class Session:
         if op == "describe":
             return self.robot.describe()
         if op == "observe":
-            observation = self.robot.observe()
+            observation = {**self.robot.observe(), "goal_reached": goal_reached(self.robot.outcome)}
             self.observed_tick = self.robot.tick
             self.robot.log({"event": "observe", "tick": self.robot.tick, "observation": observation})
             return observation
         if op == "finish":
             self.closed = True
-            return {"tick": self.robot.tick, "outcome": self.robot.outcome or "operator_stop"}
+            outcome = self.robot.outcome or "operator_stop"
+            return {"tick": self.robot.tick, "outcome": outcome, "goal_reached": goal_reached(outcome)}
         if op != "step":
             raise ValueError("op must be describe, observe, step or finish")
 
@@ -85,7 +90,12 @@ class Session:
         intent = {"request_id": request_id, "start_tick": tick, "motion": asdict(motion)}
         self.robot.log({"event": "motion_requested", **intent})
         self.robot.execute(motion)
-        receipt = {**intent, "end_tick": self.robot.tick, "outcome": self.robot.outcome}
+        receipt = {
+            **intent,
+            "end_tick": self.robot.tick,
+            "outcome": self.robot.outcome,
+            "goal_reached": goal_reached(self.robot.outcome),
+        }
         self.receipts[request_id] = (tick, motion, receipt)
         self.robot.log({"event": "motion_applied", **receipt})
         return receipt

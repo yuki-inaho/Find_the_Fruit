@@ -11,6 +11,8 @@ import h5py
 import numpy as np
 from PIL import Image
 
+from .protocol import goal_reached
+
 FORMAT_VERSION = 1
 
 
@@ -76,7 +78,7 @@ class Recording:
         self.directory = directory
         self.record_observations = record_observations
         self.started = monotonic()
-        self.manifest = {"format_version": FORMAT_VERSION, **metadata, "status": "recording"}
+        self.manifest = {"format_version": FORMAT_VERSION, **metadata, "status": "recording", "goal_reached": False}
         write_json(self.directory / "episode.json", self.manifest)
         self.file = h5py.File(directory / "trajectory.h5", "x")
         self.file.attrs["format_version"] = FORMAT_VERSION
@@ -106,6 +108,7 @@ class Recording:
         group = self.file.create_group(f"transitions/{tick:06d}")
         group.create_dataset("action_normalized", data=action)
         group.create_dataset("target_rad", data=target_rad)
+        group.attrs["goal_reached"] = goal_reached(outcome.get("outcome"))
         for name, value in outcome.items():
             if value is not None:
                 group.attrs[name] = value
@@ -113,5 +116,8 @@ class Recording:
 
     def close(self, *, status: str, outcome: str, ticks: int) -> None:
         self.file.close()
-        self.manifest.update(status=status, outcome=outcome, ticks=ticks, wall_elapsed_s=monotonic() - self.started)
+        self.manifest.update(
+            status=status, outcome=outcome, goal_reached=goal_reached(outcome),
+            ticks=ticks, wall_elapsed_s=monotonic() - self.started,
+        )
         write_json(self.directory / "episode.json", self.manifest)

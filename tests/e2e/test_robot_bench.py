@@ -49,6 +49,7 @@ def test_robot_bench_records_and_rerenders(tmp_path: Path) -> None:
             assert robot["control_dt_s"] == 1 / 30
             obs = request({"op": "observe"})
             assert obs["tick"] == 0
+            assert obs["goal_reached"] is False
             assert obs["contact_n"] is None
             assert len(obs["world_from_base"]) == len(obs["world_from_camera"]) == 7
             image_ref = obs["images"]["rgb"]
@@ -63,12 +64,13 @@ def test_robot_bench_records_and_rerenders(tmp_path: Path) -> None:
             }
             receipt = request(motion)
             assert receipt["end_tick"] == 3, receipt
+            assert receipt["goal_reached"] is False
             assert request(motion) == receipt
             assert "current tick" in request({**motion, "request_id": "stale"}, expected_ok=False)["error"]
             final = request({"op": "observe"})
             assert final["tick"] == 3
             assert len(final["contact_n"]) == 5
-            assert request({"op": "finish"})["outcome"] == "operator_stop"
+            assert request({"op": "finish"}) == {"tick": 3, "outcome": "operator_stop", "goal_reached": False}
             assert proc.wait(timeout=40) == 0, log_path.read_text()[-5000:]
         finally:
             if proc.poll() is None:
@@ -78,6 +80,7 @@ def test_robot_bench_records_and_rerenders(tmp_path: Path) -> None:
     manifest = json.loads((episode / "episode.json").read_text())
     assert manifest["status"] == "complete"
     assert manifest["ticks"] == 3
+    assert manifest["goal_reached"] is False
     with h5py.File(episode / "trajectory.h5", "r") as file:
         assert len(file["states"]) == 4
         assert len(file["transitions"]) == 3
@@ -86,6 +89,7 @@ def test_robot_bench_records_and_rerenders(tmp_path: Path) -> None:
         assert all(np.isfinite(stalk["nodal_position"][...]).all() for stalk in plants.values())
         assert np.isfinite(file["states/000003/q_rad"][...]).all()
         assert np.isclose(file["transitions/000000/target_rad"][0], 0.5 / 30)
+        assert not file["transitions/000002"].attrs["goal_reached"]
 
     replay = tmp_path / "replay"
     camera_pose = obs["world_from_camera"]
@@ -106,6 +110,7 @@ def test_robot_bench_records_and_rerenders(tmp_path: Path) -> None:
     with h5py.File(dataset, "r") as file, h5py.File(episode / "trajectory.h5", "r") as raw:
         demo = file["data/demo_0"]
         assert demo["actions"].shape == (3, 6)
+        assert not demo.attrs["goal_reached"]
         assert demo["obs/rgb"].shape == (3, 256, 256, 3)
         np.testing.assert_array_equal(demo["next_obs/q_rad"][2], raw["states/000003/q_rad"][...])
         np.testing.assert_array_equal(demo["actions"][0], raw["transitions/000000/action_normalized"][...])

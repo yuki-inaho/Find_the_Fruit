@@ -28,6 +28,8 @@ just robot-bench request "$sock" '{"op":"finish"}'
 
 JSON を1行ずつローカルの Unix ソケットに送り、`{"ok":true,"result":{...}}` または `{"ok":false,"error":"..."}` を受け取る。画像パスはシミュレータ側のローカルファイル。外部のクライアントが画像を必要とする場合は、返された SHA-256 と照合してそのバイトを添付する。タイムアウト後は同じ `request_id` と同一内容で問い合わせる。同じ指令の再適用を防ぐため、セッション内で記録済みの receipt を返す。
 
+`observe`、`step`、`finish` の結果に真偽値 `goal_reached` がある。指定果実が採点条件を満たして `outcome` が `visible` になったときだけ `true`。実行中と、接触・時間切れ・手動停止などで終わった場合は `false`。停止理由は `outcome` で区別し、実行中の `outcome` は `null`。終了後も `episode.json` の `goal_reached`、HDF5 の各遷移・エクスポート先のエピソード属性から確認できる。外側の `ok` はツール呼び出しの成否。
+
 ## エピソードの中身
 
 | ファイル | 記録内容 |

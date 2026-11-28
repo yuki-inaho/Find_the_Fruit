@@ -7,6 +7,7 @@ from typing import Any
 import h5py
 import numpy as np
 
+from .protocol import goal_reached
 from .recording import FORMAT_VERSION
 
 OBSERVATIONS = ("rgb", "depth_m", "q_rad", "dq_rad_s", "world_from_ee")
@@ -18,7 +19,7 @@ def export_episodes(output: Path, directories: list[Path], *, success_only: bool
         manifest = json.loads((directory / "episode.json").read_text(encoding="utf-8"))
         if manifest["format_version"] != FORMAT_VERSION or manifest["status"] != "complete":
             raise ValueError(f"expected a completed v1 episode: {directory}")
-        if success_only and manifest["outcome"] != "visible":
+        if success_only and not goal_reached(manifest["outcome"]):
             continue
         if not manifest["record_observations"] or manifest["ticks"] < 1:
             raise ValueError(f"expected nonempty per-tick RGB-D observations: {directory}")
@@ -56,6 +57,7 @@ def export_episodes(output: Path, directories: list[Path], *, success_only: bool
                     demo.attrs["num_samples"] = count
                     demo.attrs["instruction"] = metadata["instruction"]
                     demo.attrs["outcome"] = metadata["outcome"]
+                    demo.attrs["goal_reached"] = goal_reached(metadata["outcome"])
                     demo.attrs["source_episode"] = str(directory)
                     total += count
             data.attrs["total"] = total

@@ -26,7 +26,7 @@ MASK_SIZE = 30
 class FindTheFruitEnvCfg(DirectRLEnvCfg):
     decimation = 2
     episode_length_s = 5.0
-    action_scale = 1.0
+    action_scale: float = 1.0
     state_space = 0
 
     sim: SimulationCfg = SimulationCfg(
@@ -40,7 +40,7 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
         gravity=(0.0, 0.0, -9.81),
     )
 
-    robot_cfg = ArticulationCfg(
+    robot_cfg: ArticulationCfg = ArticulationCfg(
         prim_path="/World/envs/env_.*/mybuddy",
         spawn=sim_utils.UsdFileCfg(
             usd_path=ROBOT_USD,
@@ -66,7 +66,7 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
         },
     )
 
-    arm_dof_name = [
+    arm_dof_name: list[str] = [
         "bc2bl",
         "left_arm_j1",
         "left_arm_j2",
@@ -74,7 +74,7 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
         "left_arm_j4",
         "left_arm_j5",
     ]
-    link_dof_name = ["left_arm_l1", "left_arm_l3", "left_arm_l4", "left_arm_l5", "left_arm_l6"]
+    link_dof_name: list[str] = ["left_arm_l1", "left_arm_l3", "left_arm_l4", "left_arm_l5", "left_arm_l6"]
 
     tiled_camera: TiledCameraCfg = TiledCameraCfg(
         prim_path="/World/envs/env_.*/Camera",
@@ -109,5 +109,5 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
     scene: InteractiveSceneCfg = InteractiveSceneCfg(num_envs=50, env_spacing=2.5, replicate_physics=False)
 
     max_y_pos = 0.0
-    maxlen = 10
+    maxlen: int = 10
     rew_scale_alive = -0.1

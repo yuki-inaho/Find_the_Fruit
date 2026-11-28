@@ -17,4 +17,4 @@ fi
 export OMNI_KIT_ACCEPT_EULA=YES
 export PYTHONUNBUFFERED=1
 exec env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY \
-    uv run --no-sync python scripts/train.py --headless "$@"
+    uv run --no-sync find-the-fruit-train --headless "$@"

@@ -1,13 +1,11 @@
 import torch
-import cv2
-import numpy as np
 from torchvision import transforms
-from PIL import Image
 from torch.hub import load
 import torch.nn.functional as F
+from jaxtyping import Float
 
 class DepthEstimator:
-    def __init__(self, model_type='MiDaS_small', device=None):
+    def __init__(self, model_type: str = "MiDaS_small", device: str | torch.device | None = None) -> None:
         self.device = device if device else ('cuda' if torch.cuda.is_available() else 'cpu')
         self.model = load("intel-isl/MiDaS", model_type).to(self.device)
         self.model.eval()
@@ -16,11 +14,10 @@ class DepthEstimator:
             transforms.Normalize(mean=[0.485, 0.456, 0.406], std=[0.229, 0.224, 0.225]),
         ])
 
-    def preprocess_batch(self, images):
-        # images = torch.stack(images)
+    def preprocess_batch(self, images: Float[torch.Tensor, "batch 3 height width"]) -> Float[torch.Tensor, "batch 3 384 384"]:
         return self.transform(images).to(self.device)
 
-    def estimate_depth(self, images):
+    def estimate_depth(self, images: Float[torch.Tensor, "batch 3 height width"]) -> Float[torch.Tensor, "batch height width 1"]:
         with torch.no_grad():
             original_size = images.shape[-2:]  # Assume all images have the same size
             input_batch = self.preprocess_batch(images)
@@ -37,10 +34,6 @@ class DepthEstimator:
             depth_normalized = (depth_maps_resized - depth_min) / (depth_max - depth_min)
         return depth_normalized.unsqueeze(1).permute(0, 2, 3, 1)
 
-
-# import torch
-# import torch.nn.functional as F
-# from typing import Optional
 
 @torch.jit.script
 def draw_random_vertical_lines(

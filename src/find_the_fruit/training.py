@@ -1,0 +1,141 @@
+"""Run the registered task and save reproducibility data and skrl artifacts.
+
+Import this module after launching Kit.
+"""
+
+from dataclasses import asdict
+import json
+from pathlib import Path
+from typing import Any, TypedDict, cast
+
+import gymnasium as gym
+from isaaclab.utils.io import dump_yaml
+from isaaclab_rl.skrl import SkrlVecEnvWrapper
+from isaaclab_tasks.utils import load_cfg_from_registry
+from skrl.agents.torch.ppo import PPO
+from skrl.utils.runner.torch import Runner
+import torch
+from torch import Tensor
+
+from . import TASK_ID
+from .env_cfg import FindTheFruitEnvCfg
+from .experiment import ExperimentConfig
+from .find_the_fruit_env import FindTheFruitEnv, TaskObservation
+
+
+class SmokeResult(TypedDict):
+    task: str
+    environments: int
+    steps: int
+    observation_shape: list[int]
+    max_parameter_delta: float
+    deformable_stalks: int
+
+
+def verify_smoke(
+    env: FindTheFruitEnv, before: Tensor, weight: Tensor, expected_shape: tuple[int, ...]
+) -> SmokeResult:
+    image = cast(TaskObservation, env.obs_buf)["policy"]["rgb"]
+    if image.shape != expected_shape or not torch.isfinite(image).all():
+        raise RuntimeError(f"Invalid RGB-D observation with shape {tuple(image.shape)}.")
+    rgb_signal = image[..., :3].abs().amax(dim=(1, 2, 3)) > 0
+    depth_signal = image[..., 4].amax(dim=(1, 2)) > 0
+    if not (rgb_signal & depth_signal).all():
+        raise RuntimeError("The camera did not produce RGB and depth data for every environment.")
+    delta = (weight.detach() - before).abs().max().item()
+    if not 0 < delta < float("inf"):
+        raise RuntimeError(f"PPO did not make a finite parameter update (max delta {delta}).")
+    stalks = env.deformable_objects_list
+    if not stalks or any(
+        stalk.num_instances != env.num_envs or not torch.isfinite(stalk.data.nodal_pos_w).all()
+        for stalk in stalks
+    ):
+        raise RuntimeError("Plant nodal state is invalid for one or more environments.")
+    return {
+        "task": TASK_ID,
+        "environments": env.num_envs,
+        "steps": env.common_step_counter,
+        "observation_shape": list(image.shape),
+        "max_parameter_delta": float(delta),
+        "deformable_stalks": len(stalks),
+    }
+
+
+def train(
+    settings: ExperimentConfig,
+    output: Path,
+    *,
+    device: str,
+    smoke: bool,
+    profile: str,
+    overrides: list[str],
+) -> None:
+    env_cfg = cast(FindTheFruitEnvCfg, load_cfg_from_registry(TASK_ID, "env_cfg_entry_point"))
+    # skrl's agent YAML is a nested, framework-defined mapping.
+    agent_cfg = cast(dict[str, Any], load_cfg_from_registry(TASK_ID, "skrl_cfg_entry_point"))
+    agent = agent_cfg["agent"]
+    agent.update({key: value for key, value in asdict(settings.ppo).items() if value is not None})
+    experiment = agent["experiment"]
+    experiment.update({key: value for key, value in asdict(settings.logging).items() if value is not None})
+
+    if settings.seed is not None:
+        agent_cfg["seed"] = settings.seed
+    env_cfg.seed = agent_cfg["seed"]
+    env_cfg.sim.device = device
+    env_cfg.log_dir = str(output)
+    if settings.num_envs is not None:
+        env_cfg.scene.num_envs = settings.num_envs
+    if agent["mini_batches"] > env_cfg.scene.num_envs * agent["rollouts"]:
+        raise ValueError("ppo.mini_batches exceeds the number of samples in a rollout")
+    trainer = agent_cfg["trainer"]
+    if settings.iterations is not None:
+        trainer["timesteps"] = settings.iterations * agent["rollouts"]
+    timesteps: int = trainer["timesteps"]
+    if timesteps < agent["rollouts"]:
+        raise ValueError("the requested training run is shorter than one PPO rollout")
+    experiment.update(directory=str(output), experiment_name="skrl")
+    if smoke:
+        experiment["write_interval"] = timesteps
+
+    metadata = {
+        "task": TASK_ID,
+        "profile": profile,
+        "hydra_overrides": overrides,
+        "device": device,
+        "seed": env_cfg.seed,
+        "num_envs": env_cfg.scene.num_envs,
+        "timesteps": timesteps,
+        "smoke": smoke,
+    }
+    dump_yaml(str(output / "experiment.yaml"), metadata)
+    dump_yaml(str(output / "env.yaml"), env_cfg)
+    dump_yaml(str(output / "agent.yaml"), agent_cfg)
+
+    env = gym.make(TASK_ID, cfg=env_cfg)
+    task_env = cast(FindTheFruitEnv, env.unwrapped)
+    result = None
+    try:
+        runner = Runner(SkrlVecEnvWrapper(task_env), agent_cfg)
+        if smoke:
+            policy = cast(PPO, runner.agent).policy
+            if policy is None:
+                raise RuntimeError("The PPO runner did not create a policy.")
+            weight = next(parameter for parameter in policy.parameters() if parameter.ndim >= 2)
+            before = weight.detach().clone()
+        runner.run()
+        if task_env.common_step_counter != timesteps or task_env.num_envs != env_cfg.scene.num_envs:
+            raise RuntimeError(
+                f"Incomplete rollout: {task_env.common_step_counter} steps with {task_env.num_envs} environments."
+            )
+        if smoke:
+            camera = env_cfg.tiled_camera
+            result = verify_smoke(task_env, before, weight, (env_cfg.scene.num_envs, camera.height, camera.width, 5))
+        runner.agent.save(str(output / "policy.pt"))
+        if experiment["write_interval"] > 0:
+            runner.agent.writer.flush()
+    finally:
+        env.close()
+
+    if result is not None:
+        (output / "smoke.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        print(f"Training smoke passed: {result}")

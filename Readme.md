@@ -84,20 +84,23 @@ The episode terminates early upon sustained detection (success) or on contact (f
 ## Project Structure
 
 ```
-mybuddy/
-├── __init__.py              # Gym registration (Isaac-FindTheFruit-Direct-v0)
-├── find_the_fruit_env.py    # Main environment class (FindTheFruitEnv)
-├── env_cfg.py               # Environment & robot configuration (FindTheFruitEnvCfg)
-├── scene_builder.py         # Deformable plant spawning & physics attachments
-├── vision_utils.py          # Camera projection, mask generation, plant segmentation
-├── utils.py                 # Depth noise augmentation (sim2real domain randomization)
-├── assets.py                # USD asset paths
-├── assets/
-│   ├── mybuddy_rotate.usd   # MyBuddy robot model
-│   ├── plant_v21.usd        # Deformable plant model
-│   └── background.usd       # Scene background
-└── agents/
-    └── skrl_ppo_cfg.yaml    # SKRL PPO training hyperparameters
+src/find_the_fruit/
+├── __init__.py              # Gym registration
+├── env_cfg.py               # Environment, robot, and camera configuration
+├── find_the_fruit_env.py    # Isaac Lab step and reset hooks
+├── scene_builder.py         # USD scene and deformable plant attachments
+├── vision_utils.py          # Camera projection, masks, and observations
+├── rewards.py               # Visibility, contact, and action rewards
+├── cli.py                   # Training arguments and Kit lifecycle
+├── training.py              # PPO runner and experiment artifacts
+├── experiment.py            # Hydra configuration schema
+├── configs/                 # Training profiles
+├── assets/                  # USD models and textures
+└── agents/skrl_ppo_cfg.yaml  # PPO and model defaults
+scripts/                     # Headless launcher and type-check setup
+tests/unit/                  # CPU regressions for settings and tensor operations
+tests/e2e/                   # Real GPU training and CLI regressions
+docs/                        # Onboarding and experiment guide
 ```
 
 ---
@@ -124,16 +127,27 @@ just smoke
 
 `just install` creates `.venv` from the lockfile. `just doctor` checks the installed versions, task registration, local asset files, and a CUDA computation. `just smoke` runs 32 vectorized steps with two instances of the fruit task, checks both RGB-D observations and a PPO parameter update, and saves `train.log`, `smoke.json`, and `policy.pt` in a new `.run-results/smoke.*` directory. The first launch can take several minutes while RTX shaders compile.
 
-`background.usd` references `assets/textures/bushes.jpg`, which is absent from the repository. The smoke test runs with the included backdrop geometry and HDR lighting.
+`background.usd` references `src/find_the_fruit/assets/textures/bushes.jpg`, which is absent from the repository. The smoke test runs with the included backdrop geometry and HDR lighting.
 
 ### Training
 
 ```bash
 just train
-just train --num-envs 4 --iterations 2 --seed 42
+just train --profile short --set seed=42
 ```
 
 `just train` runs the registered task headlessly with cameras enabled. It uses the scene settings and PPO hyperparameters below by default and saves the run configuration, TensorBoard logs, and final checkpoint under `.run-results/train.*`. Run `just train --help` for options.
+
+### Development and experiment monitoring
+
+```bash
+just typecheck
+just test
+just test-e2e
+just tensorboard
+```
+
+Use the [onboarding guide](docs/ONBOARDING.md) for setup and verification. The [experiment guide](docs/EXPERIMENTS.md) covers Hydra overrides, recorded settings, TensorBoard metrics, and a comparison across seeds.
 
 ### Key Training Hyperparameters (PPO)
 

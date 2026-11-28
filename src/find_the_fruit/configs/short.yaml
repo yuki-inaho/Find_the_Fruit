@@ -1,0 +1,9 @@
+defaults:
+  - train
+  - _self_
+
+num_envs: 4
+iterations: 4
+logging:
+  write_interval: 32
+  checkpoint_interval: 64

@@ -3,26 +3,38 @@ name = "find-the-fruit"
 version = "0.1.0"
 requires-python = ">=3.11,<3.12"
 dependencies = [
+    "beartype==0.23.1",
+    "hydra-core==1.3.8",
     "isaaclab[isaacsim]==2.3.2",
+    "jaxtyping==0.3.11",
     "skrl==1.4.3",
+    "tensorboard==2.21.0",
     "torch==2.7.0",
     "torchvision==0.22.0",
     "torchaudio==2.7.0",
 ]
+
+[project.scripts]
+find-the-fruit-train = "find_the_fruit.cli:main"
+
+[dependency-groups]
+dev = ["pytest==9.1.1", "ty==0.0.112"]
 
 [build-system]
 requires = ["setuptools>=64"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-packages = ["find_the_fruit", "find_the_fruit.agents"]
+include-package-data = false
 
-[tool.setuptools.package-dir]
-find_the_fruit = "."
+[tool.setuptools.packages.find]
+where = ["src"]
+namespaces = false
 
 [tool.setuptools.package-data]
-find_the_fruit = ["assets/*.usd", "assets/textures/*"]
+find_the_fruit = ["assets/*.usd", "assets/textures/*", "py.typed"]
 "find_the_fruit.agents" = ["*.yaml"]
+"find_the_fruit.configs" = ["*.yaml"]
 
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'"]

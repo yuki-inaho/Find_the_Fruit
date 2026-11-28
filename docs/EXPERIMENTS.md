@@ -1,5 +1,7 @@
 # 学習実験の計画と監視
 
+論文の訓練条件との照合と20分の実機試験は [ADR-001](ADR-001-paper-training-pilot.md) を参照。
+
 ## 設定を解決する順序
 
 `just train` は既定の [環境設定](../src/find_the_fruit/env_cfg.py) と [PPO 設定](../src/find_the_fruit/agents/skrl_ppo_cfg.yaml) を読み込む。Hydra の `--profile` が実験ごとの差分を選び、`--set KEY=VALUE` が差分を上書きする。従来の `--num-envs`、`--iterations`、`--seed` は同じキーの最終値になる。1 iteration は PPO の1ロールアウトと更新を意味し、実行ステップ数は `iterations × ppo.rollouts`。 [Hydra Compose API](https://hydra.cc/docs/1.3/advanced/compose_api/)

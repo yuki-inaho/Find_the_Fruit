@@ -85,6 +85,38 @@ def test_train_with_overrides(tmp_path: Path) -> None:
     assert events.Scalars("Loss / Value loss")[0].step == 16
 
 
+def test_amuse_stores_training_and_averaged_iterates(tmp_path: Path) -> None:
+    run = run_just(
+        "train-amuse", "--profile", "short", "--num-envs", "2", "--iterations", "2",
+        "--set", "ppo.rollouts=16", "--set", "ppo.learning_epochs=1",
+        "--set", "amuse.warmup_steps=4", "--output", str(tmp_path),
+    )
+    assert run.returncode == 0, (run.stdout + run.stderr)[-8000:]
+    assert "Optimizer: AMUSE" in run.stdout
+    experiment = yaml.safe_load((tmp_path / "experiment.yaml").read_text())
+    assert experiment["optimizer"] == "amuse"
+    assert experiment["amuse"]["warmup_steps"] == 4
+    config = yaml.safe_load((tmp_path / "agent.yaml").read_text())
+    assert config["agent"]["learning_rate_scheduler"] is None
+
+    train = torch.load(tmp_path / "policy.pt", map_location="cpu", weights_only=True, mmap=True)
+    averaged = torch.load(tmp_path / "policy_eval.pt", map_location="cpu", weights_only=True, mmap=True)
+    optimizer = train["optimizer"]
+    assert optimizer["train_mode"] is True
+    assert {group["update_type"] for group in optimizer["param_groups"]} == {"muon", "adamw"}
+    assert all(group["k"] == 16 and group["beta1"] > 0.9 for group in optimizer["param_groups"])
+    assert all("z" in state for state in optimizer["state"].values())
+    assert set(averaged) == set(train) - {"optimizer"}
+    assert all(torch.isfinite(weight).all() for weight in averaged["policy"].values())
+    assert any(not torch.equal(train["policy"][name], value)
+               for name, value in averaged["policy"].items())
+
+    events = EventAccumulator(str(tmp_path / "skrl")).Reload()
+    for tag in ("Learning / AMUSE Muon LR", "Learning / AMUSE auxiliary LR", "Loss / Value loss"):
+        (measurement,) = events.Scalars(tag)
+        assert measurement.step == 32 and math.isfinite(measurement.value)
+
+
 def test_train_rejects_non_empty_output(tmp_path: Path) -> None:
     existing = tmp_path / "policy.pt"
     existing.write_text("existing checkpoint")

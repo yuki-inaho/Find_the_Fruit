@@ -45,3 +45,7 @@ smoke:
 # Train the registered Find the Fruit task. Use 'just train --help' for options.
 train *args:
     bash scripts/headless.sh "$@"
+
+# Train the same PPO task with AMUSE.
+train-amuse *args:
+    bash scripts/headless.sh "$@" --set optimizer=amuse

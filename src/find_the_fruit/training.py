@@ -18,9 +18,11 @@ import torch
 from torch import Tensor
 
 from . import TASK_ID
+from ._vendor import AMUSE_COMMIT
 from .env_cfg import FindTheFruitEnvCfg
 from .experiment import ExperimentConfig
 from .find_the_fruit_env import FindTheFruitEnv, TaskObservation
+from .optimizer import make_amuse
 
 
 class SmokeResult(TypedDict):
@@ -96,8 +98,11 @@ def train(
     experiment.update(directory=str(output), experiment_name="skrl")
     if smoke:
         experiment["write_interval"] = timesteps
+    if settings.optimizer == "amuse":
+        agent["learning_rate_scheduler"] = None
+        agent["learning_rate_scheduler_kwargs"] = {}
 
-    metadata = {
+    metadata: dict[str, Any] = {
         "task": TASK_ID,
         "profile": profile,
         "hydra_overrides": overrides,
@@ -106,7 +111,15 @@ def train(
         "num_envs": env_cfg.scene.num_envs,
         "timesteps": timesteps,
         "smoke": smoke,
+        "optimizer": settings.optimizer,
     }
+    if settings.optimizer == "amuse":
+        metadata["amuse"] = {
+            "source_commit": AMUSE_COMMIT,
+            **asdict(settings.amuse),
+            "auxiliary_lr": agent["learning_rate"],
+            "auxiliary_update": "adamw",
+        }
     dump_yaml(str(output / "experiment.yaml"), metadata)
     dump_yaml(str(output / "env.yaml"), env_cfg)
     dump_yaml(str(output / "agent.yaml"), agent_cfg)
@@ -116,8 +129,27 @@ def train(
     result = None
     try:
         runner = Runner(SkrlVecEnvWrapper(task_env), agent_cfg)
+        ppo = cast(PPO, runner.agent)
+        optimizer = None
+        if settings.optimizer == "amuse":
+            if ppo.policy is None or ppo.value is None:
+                raise RuntimeError("The PPO runner did not create policy and value models")
+            optimizer = make_amuse(
+                ppo.policy, ppo.value, muon_lr=settings.amuse.muon_lr,
+                auxiliary_lr=agent["learning_rate"], warmup_steps=settings.amuse.warmup_steps,
+            )
+            # skrl infers Adam from its constructor. PPO uses the Optimizer API.
+            ppo.optimizer = optimizer  # ty: ignore[invalid-assignment]
+            ppo.checkpoint_modules["optimizer"] = optimizer
+
+            def track_learning_rates(optim: torch.optim.Optimizer, _args: Any, _kwargs: Any) -> None:
+                ppo.track_data("Learning / AMUSE Muon LR", optim.param_groups[0]["lr"])
+                ppo.track_data("Learning / AMUSE auxiliary LR", optim.param_groups[1]["lr"])
+
+            optimizer.register_step_post_hook(track_learning_rates)
+            print(f"Optimizer: AMUSE ({AMUSE_COMMIT})")
         if smoke:
-            policy = cast(PPO, runner.agent).policy
+            policy = ppo.policy
             if policy is None:
                 raise RuntimeError("The PPO runner did not create a policy.")
             weight = next(parameter for parameter in policy.parameters() if parameter.ndim >= 2)
@@ -131,6 +163,16 @@ def train(
             camera = env_cfg.tiled_camera
             result = verify_smoke(task_env, before, weight, (env_cfg.scene.num_envs, camera.height, camera.width, 5))
         runner.agent.save(str(output / "policy.pt"))
+        if optimizer is not None:
+            optimizer.eval()
+            try:
+                torch.save(
+                    {name: module.state_dict() for name, module in ppo.checkpoint_modules.items()
+                     if name != "optimizer"},
+                    output / "policy_eval.pt",
+                )
+            finally:
+                optimizer.train()
         if experiment["write_interval"] > 0:
             runner.agent.writer.flush()
     finally:

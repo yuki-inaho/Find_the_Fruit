@@ -35,6 +35,7 @@ namespaces = false
 find_the_fruit = ["assets/*.usd", "assets/textures/*", "py.typed"]
 "find_the_fruit.agents" = ["*.yaml"]
 "find_the_fruit.configs" = ["*.yaml"]
+"find_the_fruit._vendor" = ["AMUSE-LICENSE.txt"]
 
 [tool.uv]
 environments = ["sys_platform == 'linux' and platform_machine == 'x86_64' and platform_python_implementation == 'CPython'"]

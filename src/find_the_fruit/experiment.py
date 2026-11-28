@@ -18,6 +18,12 @@ class PpoOverrides:
 
 
 @dataclass
+class AmuseSettings:
+    muon_lr: float = 3e-4
+    warmup_steps: int = 128
+
+
+@dataclass
 class LoggingOverrides:
     write_interval: int | None = None
     checkpoint_interval: int | None = None
@@ -28,10 +34,18 @@ class ExperimentConfig:
     num_envs: int | None = None
     iterations: int | None = None
     seed: int | None = None
+    optimizer: str = "adam"
     ppo: PpoOverrides = field(default_factory=PpoOverrides)
+    amuse: AmuseSettings = field(default_factory=AmuseSettings)
     logging: LoggingOverrides = field(default_factory=LoggingOverrides)
 
     def validate(self) -> None:
+        if self.optimizer not in ("adam", "amuse"):
+            raise ValueError("optimizer must be 'adam' or 'amuse'")
+        if not 0 < self.amuse.muon_lr < float("inf"):
+            raise ValueError("amuse.muon_lr must be finite and positive")
+        if self.amuse.warmup_steps < 1:
+            raise ValueError("amuse.warmup_steps must be a positive integer")
         for name, value in (
             ("num_envs", self.num_envs),
             ("iterations", self.iterations),

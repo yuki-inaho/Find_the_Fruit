@@ -13,9 +13,12 @@
 
 ```bash
 just train --profile short --set seed=17 --set ppo.learning_rate=0.0001
+just train --profile short --set optimizer=amuse
 ```
 
-上書きできるキーは `num_envs`、`iterations`、`seed`、`ppo.{rollouts,learning_epochs,mini_batches,learning_rate,discount_factor}`、`logging.{write_interval,checkpoint_interval}`。`just smoke` では2環境・1 iterationを使用し、最後にスカラーを書き出す。実際に適用された値はランの `experiment.yaml`、`agent.yaml`、`env.yaml` から読み直す。
+上書きできるキーは `num_envs`、`iterations`、`seed`、`optimizer`、`amuse.{muon_lr,warmup_steps}`、`ppo.{rollouts,learning_epochs,mini_batches,learning_rate,discount_factor}`、`logging.{write_interval,checkpoint_interval}`。`just smoke` では2環境・1 iterationを使用し、最後にスカラーを書き出す。実際に適用された値はランの `experiment.yaml`、`agent.yaml`、`env.yaml` から読み直す。
+
+`optimizer=adam` が既定。`optimizer=amuse` は AMUSE 内部の warmup を使い、`ppo.learning_rate` は AdamW 系の補助グループに適用する。TensorBoard は Muon と補助グループの学習率をそれぞれ記録する。
 
 設定を再利用する場合は [configs/](../src/find_the_fruit/configs/) に YAML を置き、`short.yaml` と同じように `train` を継承する。実行時は拡張子を外した名前を `--profile` に渡す。
 

@@ -134,9 +134,14 @@ just smoke
 ```bash
 just train
 just train --profile short --set seed=42
+just train --profile short --set optimizer=amuse
 ```
 
 `just train` runs the registered task headlessly with cameras enabled. It uses the scene settings and PPO hyperparameters below by default and saves the run configuration, TensorBoard logs, and final checkpoint under `.run-results/train.*`. Run `just train --help` for options.
+
+Set `optimizer=amuse` through Hydra to use [AMUSE](https://github.com/kjeiun/amuse/tree/48922743b32f33f919ab54edde3dbad0d0ce2dc7) with the same PPO task. Use `--set amuse.muon_lr=0.0003` and `--set amuse.warmup_steps=128` to change the Muon rate or warmup. The auxiliary rate comes from `ppo.learning_rate`. Adam is the default. `just train-amuse` is shorthand for selecting AMUSE.
+
+AMUSE saves training weights and optimizer state in `policy.pt`. A completed run also exports the averaged weights and preprocessors in `policy_eval.pt`.
 
 ### Development and experiment monitoring
 

@@ -1,0 +1,3 @@
+defaults:
+  - training_schema
+  - _self_

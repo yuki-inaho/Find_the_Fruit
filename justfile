@@ -49,3 +49,7 @@ train *args:
 # Train the same PPO task with AMUSE.
 train-amuse *args:
     bash scripts/headless.sh "$@" --set optimizer=amuse
+
+# Operate and replay a Find the Fruit robot over local tools.
+robot-bench *args:
+    bash scripts/headless.sh --robot-bench "$@"

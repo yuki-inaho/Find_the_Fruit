@@ -16,5 +16,10 @@ fi
 
 export OMNI_KIT_ACCEPT_EULA=YES
 export PYTHONUNBUFFERED=1
-exec env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY \
-    uv run --no-sync find-the-fruit-train --headless "$@"
+if [[ "${1:-}" == "--robot-bench" ]]; then
+    shift
+    command=(python -m find_the_fruit.robot_bench "$@")
+else
+    command=(find-the-fruit-train --headless "$@")
+fi
+exec env -u DISPLAY -u WAYLAND_DISPLAY -u XAUTHORITY uv run --no-sync "${command[@]}"

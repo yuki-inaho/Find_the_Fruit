@@ -42,6 +42,7 @@ def main() -> int:
     parser.add_argument("--seed", type=int, help="Override the experiment seed")
     parser.add_argument("--output", type=Path, help="Existing empty directory for logs and the checkpoint")
     parser.add_argument("--smoke", action="store_true", help="Verify one PPO iteration on two environments")
+    parser.add_argument("--fitted-reward", type=Path, help="Feasible reward JSON from the offline fit")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
     device: str = args.device
@@ -73,7 +74,8 @@ def main() -> int:
     try:
         from .training import train
 
-        train(settings, output, device=device, smoke=args.smoke, profile=args.profile, overrides=args.overrides)
+        train(settings, output, device=device, smoke=args.smoke, profile=args.profile,
+              overrides=args.overrides, fitted_reward=args.fitted_reward)
         exit_code = 0
     except Exception:
         traceback.print_exc()

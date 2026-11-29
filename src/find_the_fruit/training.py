@@ -71,12 +71,21 @@ def train(
     smoke: bool,
     profile: str,
     overrides: list[str],
+    fitted_reward: Path | None = None,
 ) -> None:
     env_cfg = cast(FindTheFruitEnvCfg, load_cfg_from_registry(TASK_ID, "env_cfg_entry_point"))
     # skrl's agent YAML is a nested, framework-defined mapping.
     agent_cfg = cast(dict[str, Any], load_cfg_from_registry(TASK_ID, "skrl_cfg_entry_point"))
     agent = agent_cfg["agent"]
     agent.update({key: value for key, value in asdict(settings.ppo).items() if value is not None})
+    if fitted_reward is not None:
+        from .feasible_reward import load_weights
+
+        weights, artifact = load_weights(fitted_reward)
+        if artifact["hold_steps"] != env_cfg.maxlen or artifact["discount"] != agent["discount_factor"]:
+            raise ValueError("fitted reward hold_steps and discount must match the training setup")
+        env_cfg.fitted_reward_weights = weights
+        (output / "fitted_reward.json").write_text(json.dumps(artifact, indent=2) + "\n")
     experiment = agent["experiment"]
     experiment.update({key: value for key, value in asdict(settings.logging).items() if value is not None})
 

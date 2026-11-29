@@ -55,6 +55,9 @@ class FindTheFruitEnv(DirectRLEnv):
             device=self.device,
         )
         self._visibility_streak = torch.zeros_like(self._goal_index)
+        if self.cfg.fitted_reward_weights:
+            self._fitted_streak = torch.zeros_like(self._goal_index)
+            self._fitted_weights = torch.tensor(self.cfg.fitted_reward_weights, device=self.device)
 
     @property
     def _image_size(self) -> tuple[int, int]:
@@ -127,8 +130,9 @@ class FindTheFruitEnv(DirectRLEnv):
 
     def _get_rewards(self) -> Float32[Tensor, "env"]:
         # Isaac Lab evaluates dones, rewards, resets, then observations.
+        mask = self._selected_mask()
         reward, self._visibility_streak = compute_reward(
-            self._selected_mask(), self._depth, self._bounded_actions, self._in_contact, self._visibility_streak,
+            mask, self._depth, self._bounded_actions, self._in_contact, self._visibility_streak,
             mask_size=MASK_SIZE, sustained_steps=self.cfg.maxlen,
         )
         self.extras["log"] = {
@@ -137,6 +141,26 @@ class FindTheFruitEnv(DirectRLEnv):
             "Successful episodes per step": self._success.sum(),
             "Contact terminations per step": self._in_contact.sum(),
         }
+        if self.cfg.fitted_reward_weights:
+            depth = self._camera.data.output["depth"]
+            mask_pixels = mask > 0.5
+            valid = torch.isfinite(depth) & (depth > 0)
+            exposed = valid & ~((depth >= 0.1) & (depth <= 0.4))
+            area = mask_pixels.sum(dim=(1, 2, 3))
+            nominal_area = (2 * (MASK_SIZE // 2) + 1) ** 2
+            visibility = torch.where(
+                area >= nominal_area / 2,
+                (mask_pixels & exposed).sum(dim=(1, 2, 3)) / area.clamp_min(1),
+                0.0,
+            )
+            self._fitted_streak = torch.where(visibility >= 0.90, self._fitted_streak + 1, 0)
+            features = torch.stack((
+                visibility,
+                (self._fitted_streak >= self.cfg.maxlen).float(),
+                -self._bounded_actions.square().mean(dim=1).sqrt(),
+                -self._in_contact.float(),
+            ), dim=1)
+            return features @ self._fitted_weights
         return reward
 
     def _reset_idx(self, env_ids: Sequence[int] | Int64[Tensor, "reset"] | None) -> None:
@@ -152,6 +176,8 @@ class FindTheFruitEnv(DirectRLEnv):
             stalk.write_nodal_state_to_sim(stalk.data.default_nodal_state_w[indices], asset_indices)
         self._reset_goals(indices)
         self._visibility_streak[indices] = 0
+        if self.cfg.fitted_reward_weights:
+            self._fitted_streak[indices] = 0
 
     def _reset_robot(self, indices: Int64[Tensor, "reset"]) -> None:
         joint_pos = self._robot.data.default_joint_pos[indices][:, self._arm_joint_ids] + self._initial_angles

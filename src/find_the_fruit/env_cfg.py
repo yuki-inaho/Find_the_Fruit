@@ -110,4 +110,5 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
 
     max_y_pos = 0.0
     maxlen: int = 10
+    fitted_reward_weights: tuple[float, ...] = ()
     rew_scale_alive = -0.1

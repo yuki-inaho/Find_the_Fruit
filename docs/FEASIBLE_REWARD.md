@@ -32,4 +32,26 @@ just train --profile short --fitted-reward fitted-reward.json
 
 物理形状から描画したエピソードで推定した場合、学習コマンドにも `--physics-camera` を指定する。
 
-学習では、観測された可視率・保持・接触と適用前に正規化した関節指令から報酬を計算する。環境の既存の終了判定は維持し、フィット結果を学習出力に保存する。評価では保持を含む `goal_reached` を別途確認する。RTX カメラが起動する環境が必要。
+学習では、観測された可視率・保持・接触と適用前に正規化した関節指令から報酬を計算する。環境の既存の終了判定は維持し、フィット結果を学習出力に保存する。評価では保持を含む `goal_reached` を別途確認する。RTX を使用する場合はカメラが起動する環境が必要。
+
+
+## 簡易タスクで Bellman 制約から学習方策まで確認する
+
+seed 42 の緑果実を、操作ベンチの PhysX 形状描画で実行する。選択肢は6制御 tick の静止と正方向スイープ。最大2回選び、公式の露出保持判定で終了する。全4経路を先に測り、決定履歴を状態とする有限 MDP を作る。報酬は終了遷移の連続可視の進捗と成功フラグの非負混合とし、終端後の報酬を0にする。
+
+~~~bash
+demo_run=.run-results/frs-example
+uv run --no-sync python scripts/fruit_frs_demo.py measure "$demo_run"
+uv run --no-sync python scripts/fruit_frs_demo.py demonstrate "$demo_run"
+uv run --no-sync python scripts/fruit_frs_demo.py fit "$demo_run"
+uv run --no-sync python scripts/fruit_frs_demo.py learn "$demo_run"
+uv run --no-sync python scripts/fruit_frs_demo.py evaluate "$demo_run"
+~~~
+
+- measure は4経路を別々に起動し、初期姿勢・果実・カメラおよび共通接頭辞の計測結果を照合する。各経路の HDF5 と episode.json、集計した measurement.json を保存する。
+- demonstrate は OpenCode の openrouter/openai/gpt-6.2-sol に各決定の RGB と0〜1 mの深度プレビューを送る。既知のスイープ方向をプロンプトで伝える。モデルの応答、画像 SHA-256、指令の受理結果を decision.jsonl に保存する。
+- fit は実デモと、実デモ80%・全静止20%の人工混合から式(13)・(18)の Bellman LP を解く。全4経路を独立に列挙し、各デモの実ギャップが事前設定した ε＝(0.002, 0.02) 以内か照合する。推定した reward.json を保存する。
+- learn は推定報酬で表形式 Q 学習し、全経路の最適値との一致とゼロ報酬対照を policy.json に保存する。学習で使用する遷移は全経路の物理測定から得たテーブル。
+- evaluate は保存済みの学習方策を別々の Kit で3回実行する。公式の goal_reached と連続可視 tick を evaluation.json および各試行ディレクトリに保存する。
+
+この試行の実デモは「スイープ→スイープ」で12制御 tick。Q 学習は「静止→スイープ」を選び、同一 seed の再起動で3/3成功した。保持達成は11、12、11制御 tick。ゼロ報酬では全静止を選び、その物理測定は未達。方策は2つの固定指令を選ぶ。検証対象は同じ初期条件での露出・保持で、未見シードや6関節の連続制御への外挿は未評価。標準 RTX と代替描画の詳細は [オンボーディング](ONBOARDING.md) を参照。

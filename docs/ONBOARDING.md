@@ -48,6 +48,37 @@ Linux x86-64 の NVIDIA RTX GPU 環境で、果実の遮蔽を解くロボット
 | TensorBoard にグラフが出ない | `logging.write_interval` を確認。イベントファイル生成後、TensorBoard がそのランを含むディレクトリを見ているか確認 |
 | 背景テクスチャが表示されない | 元の USD が参照する `src/find_the_fruit/assets/textures/bushes.jpg` は未同梱。この状態で GPU テストを実行できる |
 
+### RTX 5090 で CUDA 診断は通り、RGB-D の起動が終了コード 139 になる
+
+この VM（ドライバー 595.91.07、Isaac Sim 5.1.0）の場合、Kit のログに Vulkan の RTX 5090 が Active と表示された後、`librtx.scenedb.plugin.so!carbOnPluginStartup+0x3b4de` で停止した。カメラを無効にした最小 Kit は終了コード 0。標準 RTX カメラで比較を続ける場合は R580 の検証環境で実行する。カメラ付き学習が通ったかは `smoke.json` と `policy.pt` で判断する。[NVIDIA の互換性に関する回答](https://github.com/isaac-sim/IsaacSim/issues/619)
+
+同じ VM と PhysX で収録するには、このブランチの `--physics-camera` を選ぶ。固定カメラの姿勢と内部パラメーターを使い、CPU の Z バッファで RGB と光軸深度を描く。描画対象は変形体の衝突表面、果実球、リンクごとの凸包、地面。フラットカラーであり、RTX の材質・照明・背景テクスチャは再現対象外。エピソードの `renderer` は `physx_surface`。既定の `just smoke` は RTX を使用する。
+
+1. リポジトリ直下で新しい短いパスを指定し、収録サーバーを起動する。
+
+   ```bash
+   just robot-bench serve .run-results/green-new --physics-camera --seed 42 --record-observations
+   ```
+
+2. 別の端末で `observe` し、返された `images.rgb` の PNG、`images.depth` のメートル単位の NPY、`images.depth_preview` の PNG を開く。解像度は 256×256、焦点距離は両軸約177.78 px、主点は (128,128)。収録前に、果実に重なる葉の画素が同じ視線上の果実表面より浅く、露出部の深度が果実表面と一致することを確認する。この VM のシード42では葉の画素 (112,143) が約0.292 m、そこに投影した果実表面は約0.426 m だった。深度プレビューは 0〜1 m を8 bitに量子化する。
+
+   ```bash
+   just robot-bench request .run-results/green-new/control.sock '{"op":"observe"}'
+   uv run --no-sync python scripts/check_fruit_occlusion.py .run-results/green-new
+   ```
+
+3. OpenCode のモデル一覧に `openrouter/openai/gpt-6.2-sol` がある環境で、次を実行する。実行すると毎 tick の RGB と深度プレビューを外部モデルへ送る。指令は1 tick ずつ適用する。軌跡・各状態の RGB と深度は `trajectory.h5`、可視率と連続可視数は `transitions/*` の属性に残る。モデルへの入力・応答と実行結果は `opencode-decisions.jsonl`、最終結果は `episode.json` にある。
+
+   ```bash
+   uv run --no-sync python scripts/record_opencode.py .run-results/green-new
+   ```
+
+4. 推定と学習にはデモと同じ描画条件を使う。再現条件と報酬 JSON の入力形式は [操作軌跡からの報酬推定](FEASIBLE_REWARD.md) を参照。
+
+   ```bash
+   just train --smoke --physics-camera --fitted-reward fitted-reward.json
+   ```
+
 ## 変更時に確認する境界
 
 - 観測・行動・報酬を変更する場合は、Gym ID とテンソルの軸・dtype、報酬のタイミング、環境ごとの reset を確認する。センサーの読み出しと PhysX の更新は環境クラスで行い、計算は CPU テストから直接呼べる。

@@ -70,8 +70,9 @@ def array(tensor: Tensor) -> np.ndarray:
     return tensor.detach().cpu().numpy().copy()
 
 
-def start(seed: int, device: str) -> BenchEnv:
+def start(seed: int, device: str, physics_camera: bool = False) -> BenchEnv:
     cfg = FindTheFruitEnvCfg()
+    cfg.physics_camera = physics_camera
     cfg.seed = seed
     cfg.sim.device = device
     cfg.scene.num_envs = 1
@@ -115,6 +116,7 @@ class BenchRobot:
                 "seed": seed,
                 "versions": {name: version(name) for name in ("isaacsim", "isaaclab", "torch")},
                 "scene_sha256": scene_fingerprints(),
+                "renderer": "physx_surface" if env.cfg.physics_camera else "rtx",
                 "score_version": "guarded_depth_band_v1",
                 "record_observations": record_observations,
             },

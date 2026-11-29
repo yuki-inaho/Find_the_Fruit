@@ -41,7 +41,7 @@ def run(args: argparse.Namespace) -> None:
         raise ValueError("choose a shorter run directory for the Unix socket")
     directory.parent.mkdir(parents=True, exist_ok=True)
     directory.mkdir(mode=0o700)
-    env = start(args.seed, args.device)
+    env = start(args.seed, args.device, args.physics_camera)
     try:
         robot = BenchRobot(env, directory, seed=args.seed, record_observations=args.record_observations)
         status = "failed"
@@ -61,6 +61,7 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="operation", required=True)
     live = sub.add_parser("serve", help="Create an episode and start its local tool socket")
+    live.add_argument("--physics-camera", action="store_true")
     live.add_argument("directory", type=Path)
     live.add_argument("--seed", type=int, default=42)
     live.add_argument("--idle-timeout", type=positive_int, default=600)
@@ -108,7 +109,7 @@ def main() -> int:
     if args.operation == "serve" and not 0 <= args.seed < 2**32:
         parser.error("--seed must be in [0, 2**32)")
     from isaaclab.app import AppLauncher
-    app = AppLauncher(headless=True, enable_cameras=True, device=args.device, fast_shutdown=True).app
+    app = AppLauncher(headless=True, enable_cameras=not getattr(args, "physics_camera", False), device=args.device, fast_shutdown=True).app
     from omni.kit.app import get_app
 
     status = 1

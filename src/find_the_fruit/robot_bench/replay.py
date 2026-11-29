@@ -8,6 +8,7 @@ import h5py
 import numpy as np
 import torch
 from PIL import Image
+from isaaclab.sensors import TiledCamera
 from isaaclab.utils.math import convert_camera_frame_orientation_convention
 from pxr import Gf, UsdGeom
 from torch import Tensor
@@ -29,6 +30,8 @@ def render_episode(
     output.mkdir(parents=True, exist_ok=False)
     env = start(manifest["seed"], device)
     try:
+        if not isinstance(env._camera, TiledCamera):
+            raise ValueError("alternate-pose replay requires the RTX camera")
         prim = env.sim.get_initial_stage().GetPrimAtPath(f"{env.scene.env_prim_paths[0]}/Camera")
         camera_transform = UsdGeom.Xformable(prim)
         camera_matrix = camera_transform.MakeMatrixXform()

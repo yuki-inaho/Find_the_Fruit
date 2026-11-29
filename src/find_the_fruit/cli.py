@@ -43,6 +43,7 @@ def main() -> int:
     parser.add_argument("--output", type=Path, help="Existing empty directory for logs and the checkpoint")
     parser.add_argument("--smoke", action="store_true", help="Verify one PPO iteration on two environments")
     parser.add_argument("--fitted-reward", type=Path, help="Feasible reward JSON from the offline fit")
+    parser.add_argument("--physics-camera", action="store_true", help="Render RGB-D from PhysX geometry")
     AppLauncher.add_app_launcher_args(parser)
     args = parser.parse_args()
     device: str = args.device
@@ -66,7 +67,7 @@ def main() -> int:
         parser.error(str(exc))
 
     print(f"Training output: {output}")
-    args.enable_cameras = True
+    args.enable_cameras = not args.physics_camera
     app = AppLauncher(args, fast_shutdown=True).app
     from omni.kit.app import get_app
 
@@ -75,7 +76,7 @@ def main() -> int:
         from .training import train
 
         train(settings, output, device=device, smoke=args.smoke, profile=args.profile,
-              overrides=args.overrides, fitted_reward=args.fitted_reward)
+              overrides=args.overrides, fitted_reward=args.fitted_reward, physics_camera=args.physics_camera)
         exit_code = 0
     except Exception:
         traceback.print_exc()

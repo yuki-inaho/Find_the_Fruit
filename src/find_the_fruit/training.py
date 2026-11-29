@@ -72,8 +72,10 @@ def train(
     profile: str,
     overrides: list[str],
     fitted_reward: Path | None = None,
+    physics_camera: bool = False,
 ) -> None:
     env_cfg = cast(FindTheFruitEnvCfg, load_cfg_from_registry(TASK_ID, "env_cfg_entry_point"))
+    env_cfg.physics_camera = physics_camera
     # skrl's agent YAML is a nested, framework-defined mapping.
     agent_cfg = cast(dict[str, Any], load_cfg_from_registry(TASK_ID, "skrl_cfg_entry_point"))
     agent = agent_cfg["agent"]
@@ -82,6 +84,8 @@ def train(
         from .feasible_reward import load_weights
 
         weights, artifact = load_weights(fitted_reward)
+        if "renderer" in artifact and artifact["renderer"] != ("physx_surface" if physics_camera else "rtx"):
+            raise ValueError("fitted reward renderer must match the training setup")
         if artifact["hold_steps"] != env_cfg.maxlen or artifact["discount"] != agent["discount_factor"]:
             raise ValueError("fitted reward hold_steps and discount must match the training setup")
         env_cfg.fitted_reward_weights = weights
@@ -121,6 +125,7 @@ def train(
         "timesteps": timesteps,
         "smoke": smoke,
         "optimizer": settings.optimizer,
+        "renderer": "physx_surface" if physics_camera else "rtx",
     }
     if settings.optimizer == "amuse":
         metadata["amuse"] = {

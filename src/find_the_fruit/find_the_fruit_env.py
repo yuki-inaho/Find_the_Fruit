@@ -45,6 +45,10 @@ class FindTheFruitEnv(DirectRLEnv):
         self._initial_angles = torch.tensor(
             [0, -90, 0, 120, -120, 180], dtype=torch.float32, device=self.device
         ).deg2rad()
+        if self.cfg.physics_camera:
+            from .physics_camera import PhysicsCamera
+
+            self._camera = PhysicsCamera(self)
         camera = self._camera.data
         self._projection = camera_projection(camera.intrinsic_matrices, camera.quat_w_opengl, camera.pos_w)
         self._goal_home = torch.stack([cube.data.root_com_state_w for cube in self.goal_cubes], dim=1)
@@ -66,7 +70,8 @@ class FindTheFruitEnv(DirectRLEnv):
     def _setup_scene(self) -> None:
         stage = self.sim.get_initial_stage()
         self._robot = Articulation(self.cfg.robot_cfg)
-        self._camera = TiledCamera(self.cfg.tiled_camera)
+        if not self.cfg.physics_camera:
+            self._camera = TiledCamera(self.cfg.tiled_camera)
         spawn_scene_geometry()
         self.goal_cubes = [spawn_goal(index) for index in range(self.cfg.num_goal_cubes)]
         self._contact_sensors = [
@@ -85,7 +90,8 @@ class FindTheFruitEnv(DirectRLEnv):
         self.deformable_objects_list = add_plant(stage, self.scene.env_prim_paths, material_path)
 
         self.scene.articulations["robot"] = self._robot
-        self.scene.sensors["tiled_camera"] = self._camera
+        if not self.cfg.physics_camera:
+            self.scene.sensors["tiled_camera"] = cast(TiledCamera, self._camera)
         for index, sensor in enumerate(self._contact_sensors):
             self.scene.sensors[f"contact_sensor_{index}"] = sensor
         for index, cube in enumerate(self.goal_cubes):

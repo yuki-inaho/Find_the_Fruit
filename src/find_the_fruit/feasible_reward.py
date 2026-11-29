@@ -59,7 +59,7 @@ def occupancy(directory: Path, discount: float, hold_steps: int) -> tuple[np.nda
 
 
 def solve(
-    demonstrators: np.ndarray, bounds: np.ndarray, baseline: np.ndarray, minimum_gap: float,
+    demonstrators: np.ndarray, bounds: np.ndarray, baseline: np.ndarray, minimum_gap: float | None,
 ) -> np.ndarray:
     from scipy.optimize import linprog
 
@@ -68,10 +68,14 @@ def solve(
     candidates = np.vstack((demonstrators, baseline))
     differences = (candidates[None, :, :] - demonstrators[:, None, :]).reshape(-1, len(FEATURES))
     contrast = demonstrators.mean(axis=0) - baseline
+    limits = np.repeat(bounds, len(candidates))
+    if minimum_gap is not None:
+        differences = np.vstack((differences, -contrast))
+        limits = np.r_[limits, -minimum_gap]
     solution = linprog(
         -contrast,
-        A_ub=np.vstack((differences, -contrast)),
-        b_ub=np.r_[np.repeat(bounds, len(candidates)), -minimum_gap],
+        A_ub=differences,
+        b_ub=limits,
         A_eq=np.ones((1, len(FEATURES))),
         b_eq=[1.0],
         bounds=(0, 1),
@@ -86,12 +90,12 @@ def fit(specification: Path) -> dict[str, Any]:
     spec = json.loads(specification.read_text())
     discount = float(spec["discount"])
     hold_steps = spec["hold_steps"]
-    minimum_gap = float(spec["minimum_baseline_gap"])
+    minimum_gap = float(spec["minimum_baseline_gap"]) if "minimum_baseline_gap" in spec else None
     demos = spec["demonstrators"]
     if not (0 < discount < 1 and type(hold_steps) is int and hold_steps > 0):
         raise ValueError("expected discount in (0, 1) and positive integer hold_steps")
-    if not (0 < minimum_gap <= 2) or not demos:
-        raise ValueError("expected a positive baseline gap and at least one demonstration")
+    if not demos or (minimum_gap is not None and not 0 <= minimum_gap <= 2):
+        raise ValueError("expected a demonstration and an optional baseline gap in [0, 2]")
     bounds = np.asarray([item["epsilon"] for item in demos], dtype=float)
     if bounds.shape != (len(demos),) or not np.isfinite(bounds).all() or (bounds < 0).any():
         raise ValueError("each demonstrator needs a finite, nonnegative epsilon")
@@ -102,11 +106,12 @@ def fit(specification: Path) -> dict[str, Any]:
     data = [occupancy(path, discount, hold_steps) for path in paths]
     # Restrict comparisons to a matched reset seed and task configuration.
     keys = ("seed", "scene_sha256", "control_dt_s", "score_version", "task", "instruction")
+    renderer = data[0][1].get("renderer", "rtx")
     for _, manifest in data[1:]:
+        if manifest.get("renderer", "rtx") != renderer:
+            raise ValueError("comparison episodes must use the same renderer")
         if any(manifest[key] != data[0][1][key] for key in keys):
             raise ValueError("comparison episodes must share the reset seed, scene and scoring setup")
-    if data[-1][1]["goal_reached"]:
-        raise ValueError("the designated baseline must have goal_reached=false")
 
     estimates = np.stack([estimate for estimate, _ in data])
     weights = solve(estimates[:-1], bounds, estimates[-1], minimum_gap)
@@ -114,6 +119,7 @@ def fit(specification: Path) -> dict[str, Any]:
     return {
         "version": 1,
         "features": list(FEATURES),
+        "renderer": renderer,
         "weights": weights.tolist(),
         "hold_steps": hold_steps,
         "discount": discount,

@@ -19,6 +19,18 @@ export PYTHONUNBUFFERED=1
 if [[ "${1:-}" == "--robot-bench" ]]; then
     shift
     command=(python -m find_the_fruit.robot_bench "$@")
+elif [[ "${1:-}" == "--evaluate-scenes" ]]; then
+    shift
+    command=(python scripts/repro_evaluate_scenes.py "$@")
+elif [[ "${1:-}" == "--screen-scenes" ]]; then
+    shift
+    command=(python scripts/repro_screen_scenes.py "$@")
+elif [[ "${1:-}" == "--augmentation-eval" ]]; then
+    shift
+    command=(python scripts/augmentation_eval.py "$@")
+elif [[ "${1:-}" == "--domain-probe" ]]; then
+    shift
+    command=(python scripts/domain_probe.py "$@")
 else
     command=(find-the-fruit-train --headless "$@")
 fi

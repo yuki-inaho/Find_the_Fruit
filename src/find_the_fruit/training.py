@@ -4,6 +4,7 @@ Import this module after launching Kit.
 """
 
 from dataclasses import asdict
+from hashlib import sha256
 import json
 from pathlib import Path
 from typing import Any, TypedDict, cast
@@ -76,11 +77,18 @@ def train(
 ) -> None:
     env_cfg = cast(FindTheFruitEnvCfg, load_cfg_from_registry(TASK_ID, "env_cfg_entry_point"))
     env_cfg.physics_camera = physics_camera
+    env_cfg.domain_randomization = settings.domain_randomization
+    env_cfg.domain_yaw_range_deg = settings.domain_yaw_range_deg
+    env_cfg.score_version = settings.score_version
+    env_cfg.policy_mask_mode = settings.policy_mask_mode
+    env_cfg.augmentation = settings.augmentation.resolve(settings.domain_randomization)
     # skrl's agent YAML is a nested, framework-defined mapping.
     agent_cfg = cast(dict[str, Any], load_cfg_from_registry(TASK_ID, "skrl_cfg_entry_point"))
     agent = agent_cfg["agent"]
     agent.update({key: value for key, value in asdict(settings.ppo).items() if value is not None})
     if fitted_reward is not None:
+        if settings.score_version != "legacy":
+            raise ValueError("legacy fitted rewards are incompatible with audit scoring")
         from .feasible_reward import load_weights
 
         weights, artifact = load_weights(fitted_reward)
@@ -126,6 +134,11 @@ def train(
         "smoke": smoke,
         "optimizer": settings.optimizer,
         "renderer": "physx_surface" if physics_camera else "rtx",
+        "domain_randomization": settings.domain_randomization,
+        "domain_yaw_range_deg": settings.domain_yaw_range_deg,
+        "score_version": settings.score_version,
+        "policy_mask_mode": settings.policy_mask_mode,
+        "augmentation": asdict(env_cfg.augmentation),
     }
     if settings.optimizer == "amuse":
         metadata["amuse"] = {
@@ -140,8 +153,20 @@ def train(
 
     env = gym.make(TASK_ID, cfg=env_cfg)
     task_env = cast(FindTheFruitEnv, env.unwrapped)
+    initial_digest = sha256()
     result = None
     try:
+        if task_env.domain_conditions is not None:
+            condition_record = {
+                "seed": env_cfg.seed,
+                "augmentation": asdict(env_cfg.augmentation),
+                "policy_depth_gaussian_std_m": env_cfg.augmentation.depth_std_m if env_cfg.augmentation.mode == "depth_iid" else 0.0,
+                "environments": [
+                    {"env_id": env_id, **asdict(sample)}
+                    for env_id, sample in enumerate(task_env.domain_conditions)
+                ],
+            }
+            (output / "domain_conditions.json").write_text(json.dumps(condition_record, indent=2) + "\n")
         runner = Runner(SkrlVecEnvWrapper(task_env), agent_cfg)
         ppo = cast(PPO, runner.agent)
         optimizer = None
@@ -162,10 +187,13 @@ def train(
 
             optimizer.register_step_post_hook(track_learning_rates)
             print(f"Optimizer: AMUSE ({AMUSE_COMMIT})")
+        policy = ppo.policy
+        if policy is None:
+            raise RuntimeError("The PPO runner did not create a policy.")
+        for parameter in policy.parameters():
+            initial_digest.update(parameter.detach().contiguous().cpu().numpy().data)
+        (output / "initial_policy.sha256").write_text(initial_digest.hexdigest() + "\n")
         if smoke:
-            policy = ppo.policy
-            if policy is None:
-                raise RuntimeError("The PPO runner did not create a policy.")
             weight = next(parameter for parameter in policy.parameters() if parameter.ndim >= 2)
             before = weight.detach().clone()
         runner.run()
@@ -193,5 +221,5 @@ def train(
         env.close()
 
     if result is not None:
-        (output / "smoke.json").write_text(json.dumps(result, indent=2) + "\n", encoding="utf-8")
+        (output / "smoke.json").write_text(json.dumps({**result, "initial_policy_sha256": initial_digest.hexdigest()}, indent=2) + "\n", encoding="utf-8")
         print(f"Training smoke passed: {result}")

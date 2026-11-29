@@ -1,3 +1,4 @@
 defaults:
   - training_schema
+  - augmentation: inherit
   - _self_

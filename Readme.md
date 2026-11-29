@@ -143,6 +143,8 @@ Set `optimizer=amuse` through Hydra to use [AMUSE](https://github.com/kjeiun/amu
 
 AMUSE saves training weights and optimizer state in `policy.pt`. A completed run also exports the averaged weights and preprocessors in `policy_eval.pt`.
 
+Use `--profile domain_demo` to enable the experimental domain randomization. The settings, GPU probe, and report commands are documented in [DOMAIN_RANDOMIZATION.md](docs/DOMAIN_RANDOMIZATION.md).
+
 ### Development and experiment monitoring
 
 ```bash

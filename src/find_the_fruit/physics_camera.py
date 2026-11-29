@@ -1,16 +1,20 @@
-"""Flat-colour RGB and optical depth from live PhysX collision geometry."""
+"""RGB and optical depth from live PhysX collision geometry."""
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 import numpy as np
+from PIL import Image
 import torch
 from numba import njit
 from pxr import Usd, UsdGeom
 from scipy.spatial import ConvexHull
 from scipy.spatial.transform import Rotation
 from trimesh.creation import icosphere
+
+from .assets import TEXTURES_DIR
+from .domain_randomization import BACKGROUND_TEXTURES, DomainConditions
 
 if TYPE_CHECKING:
     from .find_the_fruit_env import FindTheFruitEnv
@@ -105,6 +109,11 @@ class PhysicsCamera:
             [[focal, 0, self.width / 2], [0, focal, self.height / 2], [0, 0, 1]]
         )
         self.optical = rotation(cfg.offset.rot) @ np.diag([1.0, -1.0, -1.0])
+        self.textures = {}
+        if env.domain_conditions is not None:
+            for name in BACKGROUND_TEXTURES:
+                with Image.open(TEXTURES_DIR / name) as image:
+                    self.textures[name] = np.asarray(image.convert("RGB").resize((256, 256)))
         n = env.num_envs
 
         def batch(value):
@@ -130,6 +139,27 @@ class PhysicsCamera:
                 np.sort(faces, axis=1), axis=0, return_counts=True
             )
             self.plants.append((view, unique[counts == 1].astype(np.int64)))
+        # PhysX resets the simulation tetrahedra immediately, but updates the
+        # derived collision mesh only on the next physics step. Preserve the
+        # initial collision surface for observations in that reset interval.
+        self._initial_nodes = {
+            id(view): tensor_array(view.get_nodal_positions()).copy()
+            for view, _ in self.plants
+        }
+        self._reset_pending = np.zeros(n, dtype=bool)
+
+    def mark_reset(self, env_ids):
+        self._reset_pending[tensor_array(env_ids).astype(np.int64)] = True
+
+    def physics_will_advance(self):
+        self._reset_pending[:] = False
+
+    def plant_nodes(self, view):
+        nodes = tensor_array(view.get_nodal_positions())
+        if self._reset_pending.any():
+            nodes = nodes.copy()
+            nodes[self._reset_pending] = self._initial_nodes[id(view)][self._reset_pending]
+        return nodes
 
     @property
     def data(self):
@@ -137,30 +167,47 @@ class PhysicsCamera:
 
     @property
     def output(self):
+        return self.render(self.env.domain_conditions)
+
+    def render(self, conditions: tuple[DomainConditions, ...] | None):
+        """Render live poses; callers can vary appearance without advancing physics."""
         env = self.env
         origins = tensor_array(self.pos_w)
+        env_origins = tensor_array(env.scene.env_origins)
         body = tensor_array(env._robot.data.body_link_state_w)
         fruits = [tensor_array(f.data.root_pos_w) for f in env.goal_cubes]
         plants = [
-            (tensor_array(view.get_nodal_positions()), faces)
+            (self.plant_nodes(view), faces)
             for view, faces in self.plants
         ]
         colors = [(230, 38, 32), (35, 232, 52), (50, 60, 235)]
         images, depths = [], []
         for index, origin in enumerate(origins):
+            condition = None if conditions is None else conditions[index]
             rgb = np.full((self.height, self.width, 3), 42, np.uint8)
             depth = np.full((self.height, self.width), np.inf, np.float32)
             y, x = np.indices(depth.shape)
+            ray_x = (x + 0.5 - self.k[0, 2]) / self.k[0, 0]
+            ray_y = (y + 0.5 - self.k[1, 2]) / self.k[1, 1]
             rays_z = (
-                (x + 0.5 - self.k[0, 2]) / self.k[0, 0] * self.optical[2, 0]
-                + (y + 0.5 - self.k[1, 2]) / self.k[1, 1] * self.optical[2, 1]
-                + self.optical[2, 2]
+                ray_x * self.optical[2, 0] + ray_y * self.optical[2, 1] + self.optical[2, 2]
             )
             with np.errstate(divide="ignore"):
                 ground = -origin[2] / rays_z
             valid = (ground >= self.clip[0]) & (ground <= self.clip[1])
             depth[valid] = ground[valid]
-            rgb[valid] = (125, 125, 125)
+            if condition is None:
+                rgb[valid] = (125, 125, 125)
+            else:
+                # The surface renderer repeats the existing texture every 0.4 m
+                # on its analytic ground plane, using positions in the local scene.
+                rays = np.stack((ray_x[valid], ray_y[valid], np.ones(valid.sum())), axis=1)
+                xy = (rays @ self.optical[:2].T) * ground[valid][:, None] + (
+                    origin - env_origins[index]
+                )[:2]
+                texture = self.textures[condition.background_texture]
+                u, v = np.floor((xy / 0.4) % 1 * [texture.shape[1], texture.shape[0]]).astype(int).T
+                rgb[valid] = texture[v, u]
 
             def draw(vertices, faces, color):
                 rasterize(
@@ -173,14 +220,21 @@ class PhysicsCamera:
                     depth,
                 )
 
+            plant_color = (54, 108, 30) if condition is None else tuple(
+                round(channel * 255) for channel in condition.leaf_color
+            )
             for nodes, faces in plants:
-                draw(nodes[index], faces, (54, 108, 30))
+                draw(nodes[index], faces, plant_color)
             for j, points, faces in self.links:
                 pose = body[index, j]
                 draw(points @ rotation(pose[3:7]).T + pose[:3], faces, (95, 130, 172))
             points, faces = self.sphere
             for j, centers in enumerate(fruits):
                 draw(points + centers[index], faces, colors[j % len(colors)])
+            if condition is not None:
+                # Approximate light intensity in RGB only. The z-buffer is untouched.
+                exposure = condition.light_intensity / 3000.0
+                rgb = np.rint(np.clip(rgb * exposure, 0, 255)).astype(np.uint8)
             images.append(rgb)
             depths.append(depth[..., None])
         return {

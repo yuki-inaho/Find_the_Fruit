@@ -62,6 +62,8 @@ def main() -> int:
             settings.num_envs = 2
             settings.iterations = 1
         settings.validate()
+        if settings.score_version == "square_depth_band_v2" and not args.physics_camera:
+            raise ValueError("audit scoring currently requires --physics-camera")
         output = output_directory(args.output, smoke=args.smoke)
     except (HydraException, OmegaConfBaseException, ValueError) as exc:
         parser.error(str(exc))

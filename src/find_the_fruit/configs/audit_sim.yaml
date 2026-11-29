@@ -1,0 +1,6 @@
+defaults:
+  - domain_demo
+  - override augmentation: none
+  - _self_
+
+score_version: square_depth_band_v2

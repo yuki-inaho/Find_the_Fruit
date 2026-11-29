@@ -38,7 +38,7 @@ namespaces = false
 [tool.setuptools.package-data]
 find_the_fruit = ["assets/*.usd", "assets/textures/*", "py.typed"]
 "find_the_fruit.agents" = ["*.yaml"]
-"find_the_fruit.configs" = ["*.yaml"]
+"find_the_fruit.configs" = ["*.yaml", "augmentation/*.yaml"]
 "find_the_fruit._vendor" = ["AMUSE-LICENSE.txt"]
 
 [tool.uv]

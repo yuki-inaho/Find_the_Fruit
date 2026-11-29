@@ -12,14 +12,17 @@ from collections.abc import Sequence
 import isaaclab.sim as sim_utils
 from isaaclab.assets import DeformableObject, DeformableObjectCfg, RigidObject, RigidObjectCfg
 from omni.physx.scripts import deformableUtils, physicsUtils
-from pxr import PhysxSchema, Sdf, Usd
+from pxr import Gf, PhysxSchema, Sdf, Usd, UsdLux
 
-from .assets import BACKGROUND_USD, PLANT_USD
+from .assets import BACKGROUND_USD, PLANT_USD, TEXTURES_DIR
+from .domain_randomization import DomainConditions
 
 GROUND_PATH = "/World/ground"
 ENV_PATH = "/World/envs/env_.*"
 PLANT_NAME = "Plant1"
 FRUIT_COLORS = ((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0))
+BACKGROUND_SHADER = "BackgroundPlane/_materials/Material_001/Image_Texture"
+LEAF_SHADER = f"{PLANT_NAME}/Looks/fidle_fig_leaf_003/fidle_fig_leaf_003"
 
 
 def spawn_scene_geometry() -> None:
@@ -36,6 +39,24 @@ def spawn_scene_geometry() -> None:
         size=(1.25, 0.25, 0.01), visual_material=sim_utils.PreviewSurfaceCfg(diffuse_color=(0.6, 0.6, 0.6))
     )
     surface.func(f"{ENV_PATH}/GroundPlane2", surface, translation=(0.0, -0.35, 0.0))
+
+
+def apply_scene_conditions(stage: Usd.Stage, env_path: str, condition: DomainConditions) -> None:
+    """Apply local overrides to an already cloned environment before PhysX starts."""
+    light = UsdLux.SphereLight.Get(stage, f"{env_path}/Light")
+    light.GetIntensityAttr().Set(condition.light_intensity)
+    plant = stage.GetPrimAtPath(f"{env_path}/{PLANT_NAME}")
+    orientation = plant.GetAttribute("xformOp:orient")
+    quat = Gf.Rotation(Gf.Vec3d(0, 0, 1), condition.plant_yaw_deg).GetQuat()
+    orientation.Set(Gf.Quatf(quat) if orientation.GetTypeName() == Sdf.ValueTypeNames.Quatf else quat)
+
+    texture = TEXTURES_DIR / condition.background_texture
+    if not texture.is_file():
+        raise FileNotFoundError(texture)
+    background = stage.GetPrimAtPath(f"{env_path}/{BACKGROUND_SHADER}")
+    background.GetAttribute("inputs:file").Set(Sdf.AssetPath(str(texture)))
+    leaves = stage.GetPrimAtPath(f"{env_path}/{LEAF_SHADER}")
+    leaves.CreateAttribute("inputs:diffuse_tint", Sdf.ValueTypeNames.Color3f).Set(Gf.Vec3f(*condition.leaf_color))
 
 
 def spawn_goal(index: int) -> RigidObject:
@@ -66,20 +87,30 @@ def attach(
     return prim
 
 
-def add_plant(stage: Usd.Stage, env_paths: Sequence[str], material_path: str) -> list[DeformableObject]:
-    """Add deformable physics and register a resettable view for every stalk mesh."""
-    ground = Sdf.Path(f"{GROUND_PATH}/GroundPlane/CollisionPlane")
+def _add_plant_material(stage: Usd.Stage, path: str, youngs_modulus: float) -> None:
     deformableUtils.add_deformable_body_material(
-        stage, material_path, youngs_modulus=7.5e8, poissons_ratio=0.49, damping_scale=1.0,
+        stage, path, youngs_modulus=youngs_modulus, poissons_ratio=0.49, damping_scale=1.0,
         dynamic_friction=0.5, density=2.0,
     )
+
+
+def add_plant(
+    stage: Usd.Stage,
+    env_paths: Sequence[str],
+    material_path: str,
+    domain_conditions: Sequence[DomainConditions] | None = None,
+) -> list[DeformableObject]:
+    """Add deformable physics and register a resettable view for every stalk mesh."""
+    ground = Sdf.Path(f"{GROUND_PATH}/GroundPlane/CollisionPlane")
+    if domain_conditions is None:
+        _add_plant_material(stage, material_path, 7.5e8)
     # Read named children so adding a non-physics prim cannot shift the attachments.
     template = stage.GetPrimAtPath(f"{env_paths[0]}/{PLANT_NAME}")
     stalks = sorted(prim.GetName() for prim in template.GetChildren() if prim.GetName().startswith("stalk"))
     if not stalks or stalks[0] != "stalk":
         raise ValueError(f"Expected a main stalk at {template.GetPath()}/stalk")
 
-    for env_path in env_paths:
+    for env_id, env_path in enumerate(env_paths):
         plant_path = f"{env_path}/{PLANT_NAME}"
         meshes = []
         for name in stalks:
@@ -89,7 +120,12 @@ def add_plant(stage: Usd.Stage, env_paths: Sequence[str], material_path: str) ->
                 stage, mesh.GetPath(), collision_simplification=True, simulation_hexahedral_resolution=10,
                 solver_position_iteration_count=128, self_collision=False,
             )
-            physicsUtils.add_physics_material_to_prim(stage, mesh, material_path)
+            bound_material = material_path
+            if domain_conditions is not None:
+                # Isaac Lab can resolve per-instance material views for materials under each stalk.
+                bound_material = f"{stalk.GetPath()}/DomainMaterial"
+                _add_plant_material(stage, bound_material, domain_conditions[env_id].youngs_modulus_pa)
+            physicsUtils.add_physics_material_to_prim(stage, mesh, bound_material)
             meshes.append(mesh)
 
         root, *branches = meshes

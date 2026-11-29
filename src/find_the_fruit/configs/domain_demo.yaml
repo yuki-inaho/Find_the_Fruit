@@ -1,0 +1,5 @@
+defaults:
+  - short
+  - _self_
+
+domain_randomization: true

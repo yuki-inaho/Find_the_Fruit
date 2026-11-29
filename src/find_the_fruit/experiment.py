@@ -1,6 +1,7 @@
 """Compose and validate training settings without starting Isaac Sim."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from math import isfinite
 from typing import cast
 
 from hydra import compose, initialize_config_module
@@ -30,16 +31,49 @@ class LoggingOverrides:
 
 
 @dataclass
+class AugmentationConfig:
+    mode: str = "inherit"
+    depth_std_m: float = 0.008
+    grid_spacing_px: int = 8
+    contrast_radius: float = 0.2
+
+    def resolve(self, scene_randomization: bool) -> "AugmentationConfig":
+        if self.mode not in ("inherit", "none", "depth_iid", "depth_field", "rgb_contrast"):
+            raise ValueError(f"unknown augmentation mode {self.mode!r}")
+        if not isfinite(self.depth_std_m) or self.depth_std_m < 0:
+            raise ValueError("augmentation.depth_std_m must be finite and non-negative")
+        if self.grid_spacing_px < 1:
+            raise ValueError("augmentation.grid_spacing_px must be positive")
+        if not 0 <= self.contrast_radius <= 1:
+            raise ValueError("augmentation.contrast_radius must lie in [0, 1]")
+        if self.mode == "inherit":
+            return replace(self, mode="depth_iid" if scene_randomization else "none")
+        return self
+
+
+@dataclass
 class ExperimentConfig:
     num_envs: int | None = None
     iterations: int | None = None
     seed: int | None = None
     optimizer: str = "adam"
+    domain_randomization: bool = False
+    domain_yaw_range_deg: float = 12.0
+    score_version: str = "legacy"
+    policy_mask_mode: str = "oracle"
+    augmentation: AugmentationConfig = field(default_factory=AugmentationConfig)
     ppo: PpoOverrides = field(default_factory=PpoOverrides)
     amuse: AmuseSettings = field(default_factory=AmuseSettings)
     logging: LoggingOverrides = field(default_factory=LoggingOverrides)
 
     def validate(self) -> None:
+        self.augmentation.resolve(self.domain_randomization)
+        if not 0 <= self.domain_yaw_range_deg <= 180:
+            raise ValueError("domain_yaw_range_deg must be in [0, 180]")
+        if self.policy_mask_mode not in ("oracle", "none"):
+            raise ValueError("policy_mask_mode must be oracle or none")
+        if self.score_version not in ("legacy", "square_depth_band_v2"):
+            raise ValueError("invalid score_version")
         if self.optimizer not in ("adam", "amuse"):
             raise ValueError("optimizer must be 'adam' or 'amuse'")
         if not 0 < self.amuse.muon_lr < float("inf"):

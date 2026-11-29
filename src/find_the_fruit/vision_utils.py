@@ -88,3 +88,48 @@ def policy_image(
 def calculate_plant_mask(depth_obs: Tensor) -> Tensor:
     """Select pixels whose depth is in the plant's 0.1–0.4 m band."""
     return ((depth_obs >= 0.1) & (depth_obs <= 0.4)).float()
+
+
+def create_audit_masks(image_size: tuple[int, int], centers: Tensor, size: int) -> Tensor:
+    """Construct square regions using half-open bounds and clip them to the image."""
+    if size <= 0:
+        raise ValueError("size must be positive")
+    height, width = image_size
+    finite = torch.isfinite(centers).all(dim=1)
+    safe_centers = torch.where(finite[:, None], centers, torch.zeros_like(centers))
+    x, y = torch.floor(safe_centers).unbind(dim=1)
+    x0, y0 = x - size // 2, y - size // 2
+    columns = torch.arange(width, device=centers.device)
+    rows = torch.arange(height, device=centers.device)
+    in_x = (columns >= x0[:, None]) & (columns < x0[:, None] + size)
+    in_y = (rows >= y0[:, None]) & (rows < y0[:, None] + size)
+    return (in_y[:, :, None] & in_x[:, None, :] & finite[:, None, None]).float()
+
+
+def project_audit_masks(
+    projection: Tensor,
+    positions: Tensor,
+    image_size: tuple[int, int],
+    size: int,
+    *,
+    near: float,
+    far: float,
+) -> Tensor:
+    """Project world points with a world-to-optical matrix; reject out-of-range depths."""
+    homogeneous = torch.cat((positions, torch.ones_like(positions[..., :1])), dim=-1)
+    projected = homogeneous @ projection.transpose(1, 2)
+    depth = projected[..., 2]
+    valid = torch.isfinite(projected).all(dim=-1) & (depth > 0) & (depth >= near) & (depth <= far)
+    safe_depth = torch.where(valid, depth, torch.ones_like(depth))
+    pixels = projected[..., :2] / safe_depth[..., None]
+    pixels = torch.where(valid[..., None], pixels, torch.full_like(pixels, float("nan")))
+    masks = create_audit_masks(image_size, pixels.flatten(0, 1), size)
+    return masks.unflatten(0, positions.shape[:2]).permute(0, 2, 3, 1)
+
+
+
+def audit_camera_projection(intrinsics: Tensor, orientation: Tensor, position: Tensor) -> Tensor:
+    """Return the world-to-optical projection for a camera-to-world quaternion."""
+    rotation = quaternion_to_rotation_matrix(orientation).transpose(1, 2)
+    translation = -rotation @ position.unsqueeze(-1)
+    return intrinsics @ torch.cat((rotation, translation), dim=2)

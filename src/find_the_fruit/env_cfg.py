@@ -18,6 +18,7 @@ from isaaclab.sim import PhysxCfg, SimulationCfg
 from isaaclab.utils import configclass
 
 from .assets import ROBOT_USD
+from .experiment import AugmentationConfig
 
 MASK_SIZE = 30
 
@@ -110,6 +111,12 @@ class FindTheFruitEnvCfg(DirectRLEnvCfg):
 
     max_y_pos = 0.0
     physics_camera: bool = False
+    domain_randomization: bool = False
+    domain_yaw_range_deg: float = 12.0
+    score_version: str = "legacy"
+    policy_mask_mode: str = "oracle"
+    terminate_on_audit_success: bool = True
+    augmentation: AugmentationConfig = AugmentationConfig()
     maxlen: int = 10
     fitted_reward_weights: tuple[float, ...] = ()
     rew_scale_alive = -0.1
